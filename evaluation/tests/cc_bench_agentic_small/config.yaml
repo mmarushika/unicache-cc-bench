@@ -1,0 +1,99 @@
+name: cc_bench_agentic_small
+description: >
+  Smaller fast-verification UniCache CC-Bench agentic-only evaluation test.
+  Uses the first 2 task IDs (seed=42) from the exact same held-out test
+  ordering as cc_bench_agentic, with identical model, tokenizer, policy, block
+  size, memory limits, compaction handling, and synthetic timing parameters.
+
+model:
+  id: Llama-3.1-8B-Instruct
+  path: models/Llama-3.1-8B-Instruct
+
+tokenizer:
+  id: Llama-3.1-8B-Instruct
+  path: models/Llama-3.1-8B-Instruct
+
+simulator:
+  model: models/Llama-3.1-8B-Instruct
+  device: cpu
+  max_num_seqs: 32
+  max_model_len: 131072
+  block_size: 16
+  enable_prefix_caching: true
+  enable_virtual_time: true
+  num_gpu_blocks: 50000
+  num_cpu_blocks: 100000
+  eviction_policy: SimpleHYBRID
+  ttft: "3.9e-05 * (batch_size ** 0.997) * (max_len ** 1.014)"
+  tpot: 0.01
+
+environment:
+  VLLM_USE_V1: "0"
+  PYTHONHASHSEED: "0"
+
+dataset_provenance:
+  name: zai-org/CC-Bench-trajectories
+  revision: v1.1
+  resolved_sha: 792c6d3221db4d9ed475702ed61a176dd8948152
+  split: train
+  task_split: test
+  train_fraction: 0.8
+  split_seed: 42
+  task_subset_size: 2
+  task_subset_seed: 42
+  compaction_mode: split
+  timing_mode: synthetic
+
+tasks:
+  - name: CC_Bench_agentic
+    task_id: 0
+    data_path: TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_test_small_session_data.jsonl
+    lambda_rate: 1
+    mu: 1.81
+    sigma: 1.092
+    max_trace_duration: -1
+    seed: 42
+    max_record: 500
+    preparation:
+      - name: prepare-cc-bench-json
+        outputs:
+          - TaskData/CC-Bench/CC_Bench_test_small.json
+          - TaskData/CC-Bench/CC_Bench_test_small.json.meta.json
+        inputs: []
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/TaskData/CC-Bench/prepare_cc_bench_data.py"
+          - --revision
+          - v1.1
+          - --split
+          - train
+          - --task-split
+          - test
+          - --train-fraction
+          - "0.8"
+          - --split-seed
+          - "42"
+          - --task-subset-size
+          - "2"
+          - --task-subset-seed
+          - "42"
+          - --compaction-mode
+          - split
+          - --output
+          - "{repo_root}/TaskData/CC-Bench/CC_Bench_test_small.json"
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_test_small_session_data.jsonl
+        inputs:
+          - TaskData/CC-Bench/CC_Bench_test_small.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/CC-Bench/CC_Bench_test_small.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_test_small_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"

@@ -1,0 +1,254 @@
+name: hybrid_test1_baseline
+description: >
+  First repeatable UniCache baseline, based on the task mix in
+  TaskData/Hybrid/test1. This is a project baseline, not an exact
+  reproduction of the paper's private traces or three trace mixes.
+
+model:
+  id: Llama-3.1-8B-Instruct
+  path: models/Llama-3.1-8B-Instruct
+
+tokenizer:
+  id: Llama-3.1-8B-Instruct
+  path: models/Llama-3.1-8B-Instruct
+
+simulator:
+  model: models/Llama-3.1-8B-Instruct
+  device: cpu
+  max_num_seqs: 32
+  max_model_len: 131072
+  block_size: 16
+  enable_prefix_caching: true
+  enable_virtual_time: true
+  num_gpu_blocks: 50000
+  num_cpu_blocks: 100000
+  eviction_policy: SimpleHYBRID
+  ttft: "3.9e-05 * (batch_size ** 0.997) * (max_len ** 1.014)"
+  tpot: 0.01
+
+environment:
+  VLLM_USE_V1: "0"
+  PYTHONHASHSEED: "0"
+
+tasks:
+  - name: AgentBank_apps
+    task_id: 0
+    data_path: TaskData/AgentBankData/Llama-3.1-8B-Instruct/AgentBank_apps_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+    preparation:
+      - name: prepare-agentbank-json
+        outputs:
+          - TaskData/AgentBankData/AgentBank_apps.json
+        inputs: []
+        cwd: TaskData/AgentBankData
+        command:
+          - "{python}"
+          - "{repo_root}/TaskData/AgentBankData/prepare_agentbank_data.py"
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/AgentBankData/Llama-3.1-8B-Instruct/AgentBank_apps_session_data.jsonl
+        inputs:
+          - TaskData/AgentBankData/AgentBank_apps.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/AgentBankData/AgentBank_apps.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/AgentBankData/Llama-3.1-8B-Instruct/AgentBank_apps_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"
+
+  - name: Codeparrot
+    task_id: 1
+    data_path: TaskData/Codeparrot/Llama-3.1-8B-Instruct/Code_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+    preparation:
+      - name: prepare-codeparrot-json
+        outputs:
+          - TaskData/Codeparrot/Code.json
+        inputs: []
+        cwd: TaskData/Codeparrot
+        command:
+          - "{python}"
+          - prepare_data.py
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/Codeparrot/Llama-3.1-8B-Instruct/Code_session_data.jsonl
+        inputs:
+          - TaskData/Codeparrot/Code.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/Codeparrot/Code.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/Codeparrot/Llama-3.1-8B-Instruct/Code_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"
+
+  - name: mashqa
+    task_id: 2
+    data_path: TaskData/mashqa_data/Llama-3.1-8B-Instruct/mashqa_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+    preparation:
+      - name: prepare-mashqa-json
+        outputs:
+          - TaskData/mashqa_data/mashqa.json
+        inputs:
+          - TaskData/mashqa_data/train_webmd_squad_v2_full.json
+          - TaskData/mashqa_data/test_webmd_squad_v2_full.json
+          - TaskData/mashqa_data/val_webmd_squad_v2_full.json
+        cwd: TaskData/mashqa_data
+        command:
+          - "{python}"
+          - prepare_data.py
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/mashqa_data/Llama-3.1-8B-Instruct/mashqa_session_data.jsonl
+        inputs:
+          - TaskData/mashqa_data/mashqa.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/mashqa_data/mashqa.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/mashqa_data/Llama-3.1-8B-Instruct/mashqa_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"
+
+  - name: ToolBench
+    task_id: 3
+    data_path: TaskData/ToolBench/Llama-3.1-8B-Instruct/ToolBench_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+    preparation:
+      - name: prepare-toolbench-conversations
+        outputs:
+          - TaskData/ToolBench/ToolBench.json
+        inputs:
+          - TaskData/ToolBench/G1_workload_updated_input_output_lengths_4096.json
+        cwd: TaskData/ToolBench
+        command:
+          - "{python}"
+          - prepare_data.py
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/ToolBench/Llama-3.1-8B-Instruct/ToolBench_session_data.jsonl
+        inputs:
+          - TaskData/ToolBench/ToolBench.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/ToolBench/ToolBench.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/ToolBench/Llama-3.1-8B-Instruct/ToolBench_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"
+
+  - name: AgentBank_alfred
+    task_id: 4
+    data_path: TaskData/AgentBankData/Llama-3.1-8B-Instruct/AgentBank_alfred_session_data.jsonl
+    lambda_rate: 1
+    mu: 1.81
+    sigma: 1.092
+    max_trace_duration: -1
+    seed: 42
+    max_record: 500
+    preparation:
+      - name: prepare-agentbank-json
+        outputs:
+          - TaskData/AgentBankData/AgentBank_alfred.json
+        inputs: []
+        cwd: TaskData/AgentBankData
+        command:
+          - "{python}"
+          - "{repo_root}/TaskData/AgentBankData/prepare_agentbank_data.py"
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/AgentBankData/Llama-3.1-8B-Instruct/AgentBank_alfred_session_data.jsonl
+        inputs:
+          - TaskData/AgentBankData/AgentBank_alfred.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/AgentBankData/AgentBank_alfred.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/AgentBankData/Llama-3.1-8B-Instruct/AgentBank_alfred_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"
+
+  - name: ShareGPT
+    task_id: 5
+    data_path: TaskData/SharedGPT-multi-turn/Llama-3.1-8B-Instruct/ShareGPT_cleaned_valid_deduplicated_session_data.jsonl
+    lambda_rate: 1
+    mu: 4.15
+    sigma: 0.971
+    max_trace_duration: -1
+    seed: 42
+    max_record: 500
+    preparation:
+      - name: clean-sharegpt
+        outputs:
+          - TaskData/SharedGPT-multi-turn/ShareGPT_cleaned_valid.json
+        inputs:
+          - TaskData/SharedGPT-multi-turn/ShareGPT_V3_unfiltered_cleaned_split.json
+        cwd: TaskData/SharedGPT-multi-turn
+        command:
+          - "{python}"
+          - clean_ShareGPT_V3.py
+          - --raw_data_path
+          - ShareGPT_V3_unfiltered_cleaned_split.json
+          - --clean_data_path
+          - ShareGPT_cleaned_valid.json
+      - name: deduplicate-sharegpt
+        outputs:
+          - TaskData/SharedGPT-multi-turn/ShareGPT_cleaned_valid_deduplicated.json
+        inputs:
+          - TaskData/SharedGPT-multi-turn/ShareGPT_cleaned_valid.json
+        cwd: TaskData/SharedGPT-multi-turn
+        command:
+          - "{python}"
+          - deduplicate.py
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/SharedGPT-multi-turn/Llama-3.1-8B-Instruct/ShareGPT_cleaned_valid_deduplicated_session_data.jsonl
+        inputs:
+          - TaskData/SharedGPT-multi-turn/ShareGPT_cleaned_valid_deduplicated.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/SharedGPT-multi-turn/ShareGPT_cleaned_valid_deduplicated.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/SharedGPT-multi-turn/Llama-3.1-8B-Instruct/ShareGPT_cleaned_valid_deduplicated_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"

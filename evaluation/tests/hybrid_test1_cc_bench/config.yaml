@@ -1,0 +1,160 @@
+name: hybrid_test1_cc_bench
+description: >
+  Controlled replacement of AgentBank_alfred with CC-Bench agentic sessions in
+  hybrid_test1_baseline. Keeps all other five workloads, model/tokenizer,
+  simulator configuration, and SimpleHYBRID policy identical. CC-Bench uses
+  closed-loop replay of reconstructed inter-turn gaps via a SHA-256-verified
+  timing sidecar (next_turn_arrival = prev_turn_finish + reconstructed_gap),
+  without synthetic log-normal sampling. Deterministic token-budget selection
+  (--max-total-tokens 49000000, seed=42) matches ALFRED's ~48.95M input-token
+  volume within host memory/disk limits.
+
+model:
+  id: Llama-3.1-8B-Instruct
+  path: models/Llama-3.1-8B-Instruct
+
+tokenizer:
+  id: Llama-3.1-8B-Instruct
+  path: models/Llama-3.1-8B-Instruct
+
+simulator:
+  model: models/Llama-3.1-8B-Instruct
+  device: cpu
+  max_num_seqs: 32
+  max_model_len: 131072
+  block_size: 16
+  enable_prefix_caching: true
+  enable_virtual_time: true
+  num_gpu_blocks: 50000
+  num_cpu_blocks: 100000
+  eviction_policy: SimpleHYBRID
+  ttft: "3.9e-05 * (batch_size ** 0.997) * (max_len ** 1.014)"
+  tpot: 0.01
+
+environment:
+  VLLM_USE_V1: "0"
+  PYTHONHASHSEED: "0"
+
+tasks:
+  - name: AgentBank_apps
+    task_id: 0
+    data_path: TaskData/AgentBankData/Llama-3.1-8B-Instruct/AgentBank_apps_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+
+  - name: Codeparrot
+    task_id: 1
+    data_path: TaskData/Codeparrot/Llama-3.1-8B-Instruct/Code_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+
+  - name: mashqa
+    task_id: 2
+    data_path: TaskData/mashqa_data/Llama-3.1-8B-Instruct/mashqa_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+
+  - name: ToolBench
+    task_id: 3
+    data_path: TaskData/ToolBench/Llama-3.1-8B-Instruct/ToolBench_session_data.jsonl
+    lambda_rate: 1
+    mu: 0
+    sigma: 0
+    max_trace_duration: -1
+    seed: 42
+    max_record: 1800
+
+  - name: CC_Bench_agentic
+    task_id: 4
+    data_path: TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_session_data.jsonl
+    timing_sidecar: TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_timing_sidecar.json
+    lambda_rate: 1
+    mu: 1.81
+    sigma: 1.092
+    max_trace_duration: -1
+    seed: 42
+    max_record: 500
+    preparation:
+      - name: prepare-cc-bench-json
+        outputs:
+          - TaskData/CC-Bench/CC_Bench_hybrid.json
+          - TaskData/CC-Bench/CC_Bench_hybrid.json.meta.json
+          - TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_timing_sidecar.json
+        inputs: []
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/TaskData/CC-Bench/prepare_cc_bench_data.py"
+          - --revision
+          - v1.1
+          - --split
+          - train
+          - --task-split
+          - all
+          - --reconstruction-mode
+          - dag
+          - --compaction-mode
+          - split
+          - --exclude-negative-gaps
+          - --require-complete-gaps
+          - --max-total-tokens
+          - "49000000"
+          - --selection-seed
+          - "42"
+          - --output
+          - "{repo_root}/TaskData/CC-Bench/CC_Bench_hybrid.json"
+          - --timing-sidecar
+          - "{repo_root}/TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_timing_sidecar.json"
+      - name: tokenize-session-data
+        outputs:
+          - TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_session_data.jsonl
+        inputs:
+          - TaskData/CC-Bench/CC_Bench_hybrid.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/prepare_session_data.py"
+          - --raw_data_path
+          - "{repo_root}/TaskData/CC-Bench/CC_Bench_hybrid.json"
+          - --save_data_path
+          - "{repo_root}/TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_session_data.jsonl"
+          - --tokenizer_path
+          - "{tokenizer}"
+      - name: finalize-tokenized-and-sidecar
+        outputs: []
+        inputs:
+          - TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_session_data.jsonl
+          - TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_timing_sidecar.json
+        cwd: .
+        command:
+          - "{python}"
+          - "{repo_root}/TaskData/CC-Bench/prepare_cc_bench_data.py"
+          - --finalize-tokenized
+          - --session-data
+          - "{repo_root}/TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_session_data.jsonl"
+          - --timing-sidecar
+          - "{repo_root}/TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_hybrid_timing_sidecar.json"
+          - --max-model-len
+          - "131072"
+
+  - name: ShareGPT
+    task_id: 5
+    data_path: TaskData/SharedGPT-multi-turn/Llama-3.1-8B-Instruct/ShareGPT_cleaned_valid_deduplicated_session_data.jsonl
+    lambda_rate: 1
+    mu: 4.15
+    sigma: 0.971
+    max_trace_duration: -1
+    seed: 42
+    max_record: 500

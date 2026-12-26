@@ -135,6 +135,81 @@ def deterministic_request_id(session_id: str, turn_id: int) -> str:
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{session_id}::turn_{turn_id}"))
 
 
+def _sha256_file(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        while True:
+            chunk = handle.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def load_and_validate_timing_sidecar(
+    sidecar_path: str,
+    session_data_path: str,
+    task_sessions: dict,
+) -> dict[tuple[str, int], float]:
+    """Load and validate a closed-loop inter-turn timing sidecar for a task."""
+    if not os.path.isfile(sidecar_path):
+        raise FileNotFoundError(
+            f"Configured timing_sidecar not found: {sidecar_path}")
+    with open(sidecar_path, encoding="utf-8") as handle:
+        sidecar = json.load(handle)
+
+    expected_sha = sidecar.get("session_data_sha256")
+    if not expected_sha:
+        raise ValueError(
+            f"Timing sidecar {sidecar_path} is missing session_data_sha256.")
+    actual_sha = _sha256_file(session_data_path)
+    if expected_sha != actual_sha:
+        raise ValueError(
+            f"Timing sidecar {sidecar_path} session_data_sha256 mismatch: "
+            f"expected {expected_sha}, got {actual_sha} for {session_data_path}."
+        )
+
+    sidecar_sessions = sidecar.get("sessions", {})
+    reconstructed_gaps: dict[tuple[str, int], float] = {}
+    for sid, rec in task_sessions.items():
+        if sid not in sidecar_sessions:
+            raise ValueError(
+                f"Timing sidecar {sidecar_path} missing session {sid!r}.")
+        sc_entry = sidecar_sessions[sid]
+        num_turns = int(rec["num_turns"])
+        if int(sc_entry.get("num_turns", -1)) != num_turns:
+            raise ValueError(
+                f"Timing sidecar {sidecar_path} num_turns mismatch for {sid!r}: "
+                f"{sc_entry.get('num_turns')} != {num_turns}."
+            )
+        gaps = sc_entry.get("gaps_seconds", {})
+        if "1" in gaps or 1 in gaps:
+            raise ValueError(
+                f"Timing sidecar {sidecar_path}: initial turn_1 of {sid!r} "
+                "must not have an inter-turn gap."
+            )
+        expected_keys = {str(k) for k in range(2, num_turns + 1)}
+        actual_keys = {str(k) for k in gaps}
+        if actual_keys != expected_keys:
+            raise ValueError(
+                f"Timing sidecar {sidecar_path} gap keys mismatch for {sid!r}: "
+                f"{sorted(actual_keys)} != {sorted(expected_keys)}."
+            )
+        for k in range(2, num_turns + 1):
+            gap_val = gaps.get(str(k), gaps.get(k))
+            if (isinstance(gap_val, bool)
+                    or not isinstance(gap_val, (int, float))
+                    or not math.isfinite(gap_val)
+                    or gap_val < 0.0):
+                raise ValueError(
+                    f"Timing sidecar {sidecar_path}: invalid gap {gap_val!r} "
+                    f"for ({sid!r}, turn={k})."
+                )
+            reconstructed_gaps[(sid, k)] = float(gap_val)
+
+    return reconstructed_gaps
+
+
 class Simulator:
 
     def __init__(self, engine, args):
@@ -157,6 +232,20 @@ class Simulator:
         self.session_data, self.separate_data = get_data_from_config(
             self.task_configs)
         self.output_simulator.set_session_data(self.session_data)
+        self.reconstructed_gaps: dict[tuple[str, int], float] = {}
+        for task in self.task_configs:
+            sidecar_path = task.get("timing_sidecar")
+            if sidecar_path:
+                task_gaps = load_and_validate_timing_sidecar(
+                    sidecar_path,
+                    task["data_path"],
+                    self.separate_data[task["name"]],
+                )
+                self.reconstructed_gaps.update(task_gaps)
+                logger.info(
+                    f"[Simulator] Loaded {len(task_gaps)} closed-loop gaps for "
+                    f"task={task['name']} from {sidecar_path}"
+                )
         # === Load task parameters and session→task mapping ===
         self.task_paras = get_all_task_params(self.task_configs)
         self.session_id_2_task_name_mapping = create_session_id_2_task_name_mapping(
@@ -388,13 +477,16 @@ class Simulator:
         task_name = self.session_id_2_task_name_mapping[session_id]
         task_para = self.task_paras[task_name]  # generate wait time
 
-        # Deterministic RNG per session
-        rng = self.session_rngs[session_id]
-        if task_para["mu"] == 0.0 and task_para["sigma"] == 0.0:
-            wait_time = 0.0
+        if (session_id, next_turn_id) in self.reconstructed_gaps:
+            wait_time = self.reconstructed_gaps[(session_id, next_turn_id)]
         else:
-            wait_time = rng.lognormal(mean=task_para["mu"],
-                                      sigma=task_para["sigma"])
+            # Deterministic RNG per session
+            rng = self.session_rngs[session_id]
+            if task_para["mu"] == 0.0 and task_para["sigma"] == 0.0:
+                wait_time = 0.0
+            else:
+                wait_time = rng.lognormal(mean=task_para["mu"],
+                                          sigma=task_para["sigma"])
         finished_ts = self.get_time()
         new_ts = finished_ts + wait_time
         # if task_para["max_trace_duration"] != -1 and new_ts > task_para["max_trace_duration"]:

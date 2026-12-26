@@ -250,3 +250,6 @@ models/*
 **/config_out.yaml
 *.pem
 *.xlsx
+.gitignore
+evaluation/results/
+evaluation/tests/hybrid_test1_baseline/tasks_config.dry-run.yaml

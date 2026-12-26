@@ -1,0 +1,10 @@
+tasks:
+  - name: CC_Bench_agentic
+    task_id: 0
+    data_path: TaskData/CC-Bench/Llama-3.1-8B-Instruct/CC_Bench_test_primary_session_data.jsonl
+    lambda_rate: 1
+    mu: 1.81
+    sigma: 1.092
+    max_trace_duration: -1
+    seed: 42
+    max_record: 500
